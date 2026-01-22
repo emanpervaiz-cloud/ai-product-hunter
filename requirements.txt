@@ -1,0 +1,9 @@
+playwright
+playwright-stealth
+fastapi
+uvicorn
+pydantic
+httpx
+aiofiles
+python-multipart
+python-dotenv

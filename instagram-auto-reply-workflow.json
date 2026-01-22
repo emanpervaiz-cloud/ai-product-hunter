@@ -1,0 +1,391 @@
+{
+  "name": "Instagram Auto Reply to Video Comments",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "scheduler-node",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "resource": "media",
+        "operation": "get",
+        "username": "={{ $env.INSTAGRAM_USERNAME }}",
+        "returnAll": false,
+        "limit": 10
+      },
+      "id": "get-recent-media",
+      "name": "Get Recent Videos",
+      "type": "n8n-nodes-base.instagram",
+      "typeVersion": 1,
+      "position": [450, 300],
+      "credentials": {
+        "instagramApi": {
+          "id": "1",
+          "name": "Instagram API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "filters": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.media_type }}",
+              "rightValue": "VIDEO",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "filter-videos",
+      "name": "Filter Videos Only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "resource": "comment",
+        "operation": "getAll",
+        "mediaId": "={{ $json.id }}",
+        "returnAll": true
+      },
+      "id": "get-comments",
+      "name": "Get Comments",
+      "type": "n8n-nodes-base.instagram",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "credentials": {
+        "instagramApi": {
+          "id": "1",
+          "name": "Instagram API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "id": "merge-data",
+      "name": "Merge Comment with Video Info",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "comment_id",
+              "name": "comment_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "comment_text",
+              "name": "comment_text",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "commenter_username",
+              "name": "commenter_username",
+              "value": "={{ $json.username }}",
+              "type": "string"
+            },
+            {
+              "id": "media_id",
+              "name": "media_id",
+              "value": "={{ $json.media_id }}",
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "name": "timestamp",
+              "value": "={{ $json.timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-comment-data",
+      "name": "Extract Comment Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT comment_id FROM replied_comments WHERE comment_id = '{{ $json.comment_id }}'",
+        "options": {}
+      },
+      "id": "check-already-replied",
+      "name": "Check if Already Replied",
+      "type": "n8n-nodes-base.sqlite",
+      "typeVersion": 1,
+      "position": [1450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.comment_id }}",
+              "operation": "notEmpty"
+            }
+          ]
+        }
+      },
+      "id": "filter-new-comments",
+      "name": "Filter New Comments",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Smart reply generation based on comment content\nconst comment = $input.item.json.comment_text.toLowerCase();\nconst username = $input.item.json.commenter_username;\n\n// Define reply templates\nconst replies = {\n  greeting: [\n    `Hi @${username}! 😊 Thanks for watching!`,\n    `Hello @${username}! 👋 Glad you enjoyed it!`,\n    `Hey @${username}! Thanks for your support! 🙏`\n  ],\n  positive: [\n    `Thank you @${username}! 💖 Your support means a lot!`,\n    `Appreciate it @${username}! 🙌 Stay tuned for more!`,\n    `Thanks @${username}! 😊 So happy you liked it!`\n  ],\n  question: [\n    `Great question @${username}! 🤔 Let me get back to you on that!`,\n    `Thanks for asking @${username}! Check out my bio for more info!`,\n    `Hi @${username}! I'll answer this in my next video! 📹`\n  ],\n  love: [\n    `Love you too @${username}! ❤️`,\n    `Thank you @${username}! Sending love back! 💕`,\n    `You're amazing @${username}! 🥰`\n  ],\n  default: [\n    `Thanks for watching @${username}! 😊`,\n    `Appreciate your comment @${username}! 🙏`,\n    `Thanks for the support @${username}! 💪`\n  ]\n};\n\n// Detect comment type\nlet replyType = 'default';\n\nif (comment.includes('?')) {\n  replyType = 'question';\n} else if (comment.match(/\\b(hi|hello|hey)\\b/)) {\n  replyType = 'greeting';\n} else if (comment.match(/\\b(love|heart|amazing|awesome|great|fantastic|wonderful|perfect)\\b/)) {\n  replyType = 'love';\n} else if (comment.match(/\\b(good|nice|cool|thanks|thank you|appreciate)\\b/)) {\n  replyType = 'positive';\n}\n\n// Select random reply from category\nconst replyOptions = replies[replyType];\nconst selectedReply = replyOptions[Math.floor(Math.random() * replyOptions.length)];\n\nreturn {\n  json: {\n    ...($input.item.json),\n    reply_text: selectedReply,\n    reply_type: replyType\n  }\n};"
+      },
+      "id": "generate-smart-reply",
+      "name": "Generate Smart Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1850, 300]
+    },
+    {
+      "parameters": {
+        "resource": "comment",
+        "operation": "create",
+        "mediaId": "={{ $json.media_id }}",
+        "text": "={{ $json.reply_text }}"
+      },
+      "id": "post-reply",
+      "name": "Post Reply Comment",
+      "type": "n8n-nodes-base.instagram",
+      "typeVersion": 1,
+      "position": [2050, 300],
+      "credentials": {
+        "instagramApi": {
+          "id": "1",
+          "name": "Instagram API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO replied_comments (comment_id, media_id, commenter_username, reply_text, replied_at) VALUES ('{{ $json.comment_id }}', '{{ $json.media_id }}', '{{ $json.commenter_username }}', '{{ $json.reply_text }}', datetime('now'))",
+        "options": {}
+      },
+      "id": "save-replied-comment",
+      "name": "Save to Database",
+      "type": "n8n-nodes-base.sqlite",
+      "typeVersion": 1,
+      "position": [2250, 300]
+    },
+    {
+      "parameters": {
+        "content": "✅ Reply sent successfully!",
+        "channelName": "={{ $env.SLACK_CHANNEL }}",
+        "options": {
+          "attachments": [
+            {
+              "color": "#36a64f",
+              "text": "Comment: {{ $json.comment_text }}\nReply: {{ $json.reply_text }}\nUser: @{{ $json.commenter_username }}"
+            }
+          ]
+        }
+      },
+      "id": "notify-success",
+      "name": "Notify Success (Optional)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [2450, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS replied_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, comment_id TEXT UNIQUE, media_id TEXT, commenter_username TEXT, reply_text TEXT, replied_at DATETIME)",
+        "options": {}
+      },
+      "id": "init-database",
+      "name": "Initialize Database",
+      "type": "n8n-nodes-base.sqlite",
+      "typeVersion": 1,
+      "position": [250, 500]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Failed to process comment: {{ $json.error }}",
+        "continueOnFail": true
+      },
+      "id": "error-handler",
+      "name": "Error Handler",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1850, 500]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Recent Videos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Recent Videos": {
+      "main": [
+        [
+          {
+            "node": "Filter Videos Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Videos Only": {
+      "main": [
+        [
+          {
+            "node": "Get Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Comments": {
+      "main": [
+        [
+          {
+            "node": "Merge Comment with Video Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Comment with Video Info": {
+      "main": [
+        [
+          {
+            "node": "Extract Comment Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Comment Data": {
+      "main": [
+        [
+          {
+            "node": "Check if Already Replied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Already Replied": {
+      "main": [
+        [
+          {
+            "node": "Filter New Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Comments": {
+      "main": [
+        [
+          {
+            "node": "Generate Smart Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "error-handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Smart Reply": {
+      "main": [
+        [
+          {
+            "node": "Post Reply Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Reply Comment": {
+      "main": [
+        [
+          {
+            "node": "Save to Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Database": {
+      "main": [
+        [
+          {
+            "node": "Notify Success (Optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-21T00:00:00.000Z",
+  "versionId": "1"
+}

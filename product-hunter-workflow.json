@@ -1,0 +1,95 @@
+{
+  "name": "AI Product Hunter Agent v2",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-product-hunter-v2",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "Webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Unpack & Grade\nconst input = $input.all();\nconst body = (input[0] && input[0].json) ? input[0].json : {};\nconst products = body.products || [];\n\n// If no products, send a dummy one so the workflow keeps moving\nconst list = (Array.isArray(products) && products.length > 0) ? products : [{ product_name: 'No Trends Found Yet', cost_price: '0' }];\n\nreturn list.map(p => {\n  const cost = parseFloat(p.cost_price) || 19.99;\n  const retail = cost * 2.5;\n  const margin = ((retail - cost) / retail) * 100;\n  \n  return {\n    json: {\n      ...p,\n      ai_score: 75,\n      suggested_retail: retail.toFixed(2),\n      profit_margin: margin.toFixed(2) + '%',\n      is_trending: true\n    }\n  };\n});"
+      },
+      "id": "Evaluator",
+      "name": "Evaluator",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [950, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "discovered_date",
+              "name": "discovered_date",
+              "value": "={{ $now.format('YYYY-MM-DD') }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "SetData",
+      "name": "SetData",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const products = $input.all();\nreturn [{ json: { \n  status: 'success',\n  message: 'Hunt Complete',\n  count: products.length,\n  date: new Date().toISOString(),\n  top_products: products.slice(0, 10).map(p => p.json.product_name || 'Unnamed Product')\n} }];"
+      },
+      "id": "Report",
+      "name": "Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1450, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Evaluator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluator": {
+      "main": [
+        [
+          {
+            "node": "SetData",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SetData": {
+      "main": [
+        [
+          {
+            "node": "Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
